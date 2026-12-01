@@ -18,8 +18,9 @@ function PayMembershipInner() {
   // members-area "Renew Membership" button link here without ?email=, so fall
   // back to the signed-in user's email: subscriptions can't be created without
   // one.
-  const email =
-    searchParams.get("email") ?? session.data?.user.email ?? undefined;
+  const rawEmail = searchParams.get("email")?.trim();
+  const urlEmail = rawEmail === "" ? undefined : rawEmail;
+  const email = urlEmail ?? session.data?.user.email;
 
   const [membership, setMembership] = useState<MembershipType>();
   const [schedule, setSchedule] = useState<"annually" | "monthly">();

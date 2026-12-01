@@ -75,6 +75,13 @@ describe("purchase page: subscription email", () => {
     expect(html).not.toMatch(DISABLED_BUTTON);
   });
 
+  it("treats an empty ?email= as absent and uses the session email", () => {
+    session.current = { user: { id: "u1", email: "member@example.com" } };
+    const html = renderPurchase(`${SUBSCRIPTION_URL}&email=`);
+    expect(html).not.toContain("/auth/login");
+    expect(html).not.toMatch(DISABLED_BUTTON);
+  });
+
   it("accepts an email from the URL without a session", () => {
     const html = renderPurchase(
       `${SUBSCRIPTION_URL}&email=${encodeURIComponent("member@example.com")}`,

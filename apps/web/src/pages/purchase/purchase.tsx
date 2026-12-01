@@ -43,9 +43,11 @@ export function Component() {
   const location = useLocation();
 
   const metadata = searchParams.get("metadata");
-  // Bookmarked or shared purchase links may omit ?email=, so fall back to the
-  // signed-in user's email.
-  const email = searchParams.get("email") ?? session.data?.user.email ?? null;
+  // Bookmarked or shared purchase links may omit ?email= (or leave it empty),
+  // so fall back to the signed-in user's email.
+  const rawEmail = searchParams.get("email")?.trim();
+  const urlEmail = rawEmail === "" ? undefined : rawEmail;
+  const email = urlEmail ?? session.data?.user.email ?? null;
   const isSubscription = searchParams.get("type") === "subscription";
   // A subscription needs an email for the Stripe customer. If neither the URL
   // nor a session provides one, ask the user to sign in rather than letting
