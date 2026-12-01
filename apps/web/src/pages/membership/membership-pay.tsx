@@ -2,6 +2,7 @@ import { RadioButtons } from "@/components/radio-buttons";
 import { StampLink } from "@/components/theme/bits.js";
 import { useDocumentMeta } from "@/hooks/use-document-meta";
 import { api, callApi } from "@/lib/api-client";
+import { useSession } from "@/lib/auth-client";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
@@ -11,9 +12,15 @@ type MembershipType =
 
 function PayMembershipInner() {
   const [searchParams] = useSearchParams();
+  const session = useSession();
   // useSearchParams already percent-decodes; decoding again would throw
-  // URIError on emails containing a literal "%".
-  const email = searchParams.get("email") ?? undefined;
+  // URIError on emails containing a literal "%". Entry points such as the
+  // members-area "Renew Membership" button link here without ?email=, so fall
+  // back to the signed-in user's email: subscriptions can't be created without
+  // one.
+  const rawEmail = searchParams.get("email")?.trim();
+  const urlEmail = rawEmail === "" ? undefined : rawEmail;
+  const email = urlEmail ?? session.data?.user.email;
 
   const [membership, setMembership] = useState<MembershipType>();
   const [schedule, setSchedule] = useState<"annually" | "monthly">();
