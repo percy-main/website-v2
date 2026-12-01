@@ -10,9 +10,10 @@ import {
 } from "@/components/ui/card";
 import { useDocumentMeta } from "@/hooks/use-document-meta.js";
 import { api, callApi } from "@/lib/api-client";
+import { useSession } from "@/lib/auth-client";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { useParams, useSearchParams } from "react-router";
+import { Link, useLocation, useParams, useSearchParams } from "react-router";
 
 const currencyFormatter = new Intl.NumberFormat("en-GB", {
   style: "currency",
@@ -38,9 +39,18 @@ export function Component() {
   const [quantity, setQuantity] = useState(1);
   const [customAmount, setCustomAmount] = useState<string>("");
 
+  const session = useSession();
+  const location = useLocation();
+
   const metadata = searchParams.get("metadata");
-  const email = searchParams.get("email");
+  // Bookmarked or shared purchase links may omit ?email=, so fall back to the
+  // signed-in user's email.
+  const email = searchParams.get("email") ?? session.data?.user.email ?? null;
   const isSubscription = searchParams.get("type") === "subscription";
+  // A subscription needs an email for the Stripe customer. If neither the URL
+  // nor a session provides one, ask the user to sign in rather than letting
+  // them click Pay and hit a generic error.
+  const needsSignIn = isSubscription && !email && !session.isPending;
 
   const { data: priceInfo, isLoading: priceLoading } = useQuery({
     queryKey: ["price", priceId],
@@ -236,6 +246,20 @@ export function Component() {
             <span>Total</span>
             <span>{currencyFormatter.format(totalAmount / 100)}</span>
           </div>
+          {needsSignIn && (
+            <Alert>
+              <AlertDescription>
+                Please{" "}
+                <Link
+                  to={`/auth/login?returnTo=${encodeURIComponent(location.pathname + location.search)}`}
+                  className="underline"
+                >
+                  sign in
+                </Link>{" "}
+                to set up a recurring payment.
+              </AlertDescription>
+            </Alert>
+          )}
           {purchaseMutation.error && (
             <Alert variant="destructive">
               <AlertDescription>
@@ -248,7 +272,11 @@ export function Component() {
           <Button
             className="w-full"
             onClick={() => purchaseMutation.mutate()}
-            disabled={purchaseMutation.isPending || !isValidAmount}
+            disabled={
+              purchaseMutation.isPending ||
+              !isValidAmount ||
+              (isSubscription && !email)
+            }
           >
             {purchaseMutation.isPending
               ? "Processing…"
