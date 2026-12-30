@@ -1,8 +1,19 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-argument */
 import { describe, expect, it, vi } from "vitest";
-import { createPurchase, getPriceInfo } from "./service.ts";
+import { createPurchase, createSubscription, getPriceInfo } from "./service.ts";
 
-function mockStripe({ priceActive = true, productActive = true } = {}) {
+const PRODUCTS = {
+  subs_player: "prod_player",
+  subs_social: "prod_social",
+  subs_concessionary: "prod_concessionary",
+  subs_women_player: "prod_women",
+};
+
+function mockStripe({
+  priceActive = true,
+  productActive = true,
+  productId = "prod_nets",
+} = {}) {
   return {
     prices: {
       retrieve: vi.fn().mockResolvedValue({
@@ -10,7 +21,12 @@ function mockStripe({ priceActive = true, productActive = true } = {}) {
         active: priceActive,
         unit_amount: 800,
         custom_unit_amount: null,
-        product: { name: "Net session", active: productActive, metadata: {} },
+        product: {
+          id: productId,
+          name: "Net session",
+          active: productActive,
+          metadata: {},
+        },
       }),
     },
     paymentIntents: {
@@ -42,6 +58,7 @@ describe("createPurchase", () => {
     const result = await createPurchase(
       {} as any,
       stripe as any,
+      PRODUCTS,
     )({ priceId: "price_1", quantity: 2 });
 
     expect(result).toEqual({
@@ -57,7 +74,11 @@ describe("createPurchase", () => {
     async (_, state) => {
       const stripe = mockStripe(state);
       await expect(
-        createPurchase({} as any, stripe as any)({ priceId: "price_1" }),
+        createPurchase(
+          {} as any,
+          stripe as any,
+          PRODUCTS,
+        )({ priceId: "price_1" }),
       ).rejects.toMatchObject({
         statusCode: 400,
         message: "Payments for this item are closed",
@@ -65,4 +86,124 @@ describe("createPurchase", () => {
       expect(stripe.paymentIntents.create).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("purchase metadata", () => {
+  const buy = (
+    stripe: ReturnType<typeof mockStripe>,
+    metadata: Record<string, string>,
+  ) =>
+    createPurchase(
+      {} as any,
+      stripe as any,
+      PRODUCTS,
+    )({ priceId: "price_1", metadata });
+
+  it("accepts a membership bought with its own price", async () => {
+    const stripe = mockStripe({ productId: "prod_player" });
+    await buy(stripe, { type: "membership", membership: "senior_player" });
+    expect(stripe.paymentIntents.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: {
+          type: "membership",
+          membership: "senior_player",
+          priceId: "price_1",
+        },
+      }),
+    );
+  });
+
+  it.each([
+    [
+      "another product's price",
+      "prod_nets",
+      { type: "membership", membership: "senior_player" },
+    ],
+    [
+      "a cheaper membership's price",
+      "prod_concessionary",
+      { type: "membership", membership: "senior_player" },
+    ],
+    [
+      "an unknown membership",
+      "prod_player",
+      { type: "membership", membership: "life" },
+    ],
+    [
+      "a game sponsorship",
+      "prod_nets",
+      { type: "sponsorGame", gameId: "1", sponsorshipId: "s1" },
+    ],
+    [
+      "a player sponsorship",
+      "prod_nets",
+      { type: "sponsorPlayer", slug: "sam", sponsorshipId: "s1" },
+    ],
+    ["charges", "prod_nets", { type: "charges" }],
+  ])("rejects %s", async (_, productId, metadata) => {
+    const stripe = mockStripe({ productId });
+    await expect(buy(stripe, metadata)).rejects.toMatchObject({
+      statusCode: 400,
+    });
+    expect(stripe.paymentIntents.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("createSubscription", () => {
+  it("rejects a price from a different membership before touching the customer", async () => {
+    const stripe = {
+      prices: {
+        retrieve: vi.fn().mockResolvedValue({ product: "prod_concessionary" }),
+      },
+      customers: { list: vi.fn(), create: vi.fn() },
+      subscriptions: { create: vi.fn() },
+    };
+    await expect(
+      createSubscription(
+        {} as any,
+        stripe as any,
+        PRODUCTS,
+      )({
+        priceId: "price_1",
+        membership: "senior_player",
+        email: "member@example.com",
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    expect(stripe.customers.list).not.toHaveBeenCalled();
+    expect(stripe.subscriptions.create).not.toHaveBeenCalled();
+  });
+
+  it("creates the subscription when the price matches", async () => {
+    const stripe = {
+      prices: {
+        retrieve: vi.fn().mockResolvedValue({ product: "prod_player" }),
+      },
+      customers: {
+        list: vi.fn().mockResolvedValue({ data: [{ id: "cus_1" }] }),
+      },
+      subscriptions: {
+        create: vi.fn().mockResolvedValue({
+          id: "sub_1",
+          latest_invoice: { confirmation_secret: { client_secret: "cs_1" } },
+        }),
+      },
+    };
+    const db = {
+      updateTable: vi.fn().mockReturnThis(),
+      set: vi.fn().mockReturnThis(),
+      where: vi.fn().mockReturnThis(),
+      execute: vi.fn().mockResolvedValue([]),
+    };
+    await expect(
+      createSubscription(
+        db as any,
+        stripe as any,
+        PRODUCTS,
+      )({
+        priceId: "price_1",
+        membership: "senior_player",
+        email: "member@example.com",
+      }),
+    ).resolves.toEqual({ clientSecret: "cs_1", subscriptionId: "sub_1" });
+  });
 });

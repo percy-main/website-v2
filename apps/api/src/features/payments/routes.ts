@@ -1,3 +1,4 @@
+import { stripeConfig } from "@percy-main/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import {
   priceInfoParamsSchema,
@@ -16,8 +17,13 @@ export const paymentRoutes: FastifyPluginAsyncZod = async (app) => {
     stripeSecretKey: app.config.STRIPE_SECRET_KEY,
   });
   const priceInfo = getPriceInfo(stripe);
-  const purchase = createPurchase(app.db, stripe);
-  const subscribe = createSubscription(app.db, stripe);
+  const { product: products } = app.config.STRIPE_SECRET_KEY.startsWith(
+    "sk_live_",
+  )
+    ? stripeConfig.live
+    : stripeConfig.dev;
+  const purchase = createPurchase(app.db, stripe, products);
+  const subscribe = createSubscription(app.db, stripe, products);
 
   app.get(
     "/price/:priceId",
