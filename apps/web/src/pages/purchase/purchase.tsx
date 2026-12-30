@@ -11,6 +11,7 @@ import {
 import { useDocumentMeta } from "@/hooks/use-document-meta.js";
 import { api, callApi } from "@/lib/api-client";
 import { useSession } from "@/lib/auth-client";
+import { getPriceId } from "@/lib/stripe-env";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
@@ -49,10 +50,15 @@ export function Component() {
   const urlEmail = rawEmail === "" ? undefined : rawEmail;
   const email = urlEmail ?? session.data?.user.email ?? null;
   const isSubscription = searchParams.get("type") === "subscription";
-  // A subscription needs an email for the Stripe customer. If neither the URL
-  // nor a session provides one, ask the user to sign in rather than letting
-  // them click Pay and hit a generic error.
-  const needsSignIn = isSubscription && !email && !session.isPending;
+  // A subscription needs an email for the Stripe customer, and the South North
+  // nets need one so we know who has paid. If neither the URL nor a session
+  // provides one, ask the user to sign in.
+  const requiresEmail =
+    isSubscription || priceId === getPriceId("southNorthNets");
+  const needsSignIn = requiresEmail && !email && !session.isPending;
+  // Never start a payment while the session is still loading, or a signed-in
+  // user who is quick to click Pay would pay without their email attached.
+  const awaitingEmail = !email && (requiresEmail || session.isPending);
 
   const { data: priceInfo, isLoading: priceLoading } = useQuery({
     queryKey: ["price", priceId],
@@ -273,7 +279,9 @@ export function Component() {
                 >
                   sign in
                 </Link>{" "}
-                to set up a recurring payment.
+                {isSubscription
+                  ? "to set up a recurring payment."
+                  : "to pay for this."}
               </AlertDescription>
             </Alert>
           )}
@@ -290,9 +298,7 @@ export function Component() {
             className="w-full"
             onClick={() => purchaseMutation.mutate()}
             disabled={
-              purchaseMutation.isPending ||
-              !isValidAmount ||
-              (isSubscription && !email)
+              purchaseMutation.isPending || !isValidAmount || awaitingEmail
             }
           >
             {purchaseMutation.isPending
