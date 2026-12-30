@@ -2,4 +2,14 @@
 # to force a periodic re-review. Each entry must be justified in a comment.
 # See https://aquasecurity.github.io/trivy/latest/docs/configuration/filtering/
 #
-# (No active suppressions.)
+# better-auth stays on 1.7.2: 1.7.3+ drops account.issuer and rejects sign-ins
+# until the schema is migrated to match, so the upgrade needs its own change.
+# None of these is reachable here, because each needs a plugin we don't enable
+# (see features/auth/auth.ts). Do not enable one before upgrading.
+#
+# Magic Link plugin: OAuth state accepted as a magic link token.
+CVE-2026-114607 exp:2027-03-31
+# Phone number plugin: numbers can be claimed before they are verified.
+CVE-2026-141323 exp:2027-03-31
+# OAuth Proxy plugin: forged profiles accepted.
+GHSA-r4xp-prcw-77qf exp:2027-03-31
