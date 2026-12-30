@@ -11440,6 +11440,9 @@
                     "productName": {
                       "type": "string"
                     },
+                    "closed": {
+                      "type": "boolean"
+                    },
                     "unitAmount": {
                       "type": "number"
                     },
@@ -11473,6 +11476,7 @@
                   },
                   "required": [
                     "productName",
+                    "closed",
                     "unitAmount",
                     "formattedPrice",
                     "qtyAdjustable"

@@ -104,6 +104,10 @@ export const routes: RouteObject[] = [
         lazy: () => import("./pages/nets.js"),
       },
       {
+        path: "south-north-nets",
+        lazy: () => import("./pages/south-north-nets.js"),
+      },
+      {
         path: "availability/:requestId",
         lazy: () => import("./pages/availability/public-availability.js"),
       },

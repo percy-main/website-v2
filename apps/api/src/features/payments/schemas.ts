@@ -30,6 +30,7 @@ export type SubscribeInput = z.infer<typeof subscribeSchema>;
 
 export const priceInfoResponseSchema = z.object({
   productName: z.string(),
+  closed: z.boolean(),
   unitAmount: z.number(),
   formattedPrice: z.string(),
   customAmount: z

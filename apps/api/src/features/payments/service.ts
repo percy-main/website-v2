@@ -41,6 +41,18 @@ export function resolveStripeCustomer(db: Kysely<DB>, stripe: Stripe) {
 }
 
 /**
+ * Whether a price has been archived in Stripe, directly or via its product.
+ *
+ * We charge with a PaymentIntent for a computed amount, so Stripe never sees
+ * the price and won't reject an archived one itself. The product matters
+ * because Stripe doesn't allow a product's default price to be archived:
+ * archiving the product is the only way to close those.
+ */
+function isArchived(price: Stripe.Price, product: Stripe.Product) {
+  return !price.active || !product.active;
+}
+
+/**
  * Fetch price info from Stripe for the purchase page UI.
  * Returns product name, unit amount, and custom amount config if applicable.
  */
@@ -54,6 +66,7 @@ export function getPriceInfo(stripe: Stripe) {
 
     return {
       productName: product.name,
+      closed: isArchived(price, product),
       unitAmount: price.unit_amount ?? 0,
       formattedPrice: price.unit_amount
         ? `£${(price.unit_amount / 100).toFixed(2)}`
@@ -82,7 +95,13 @@ export function createPurchase(db: Kysely<DB>, stripe: Stripe) {
       expand: ["product"],
     });
 
-    const product = price.product as { name: string };
+    const product = price.product as Stripe.Product;
+
+    if (isArchived(price, product)) {
+      throw Object.assign(new Error("Payments for this item are closed"), {
+        statusCode: 400,
+      });
+    }
 
     let amount: number;
     if (price.custom_unit_amount) {

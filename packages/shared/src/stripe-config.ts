@@ -12,6 +12,7 @@ export interface StripeConfig {
     playerSponsorship: string;
     donation: string;
     nets: string;
+    southNorthNets: string;
   };
   product: {
     subs_player: string;
@@ -28,6 +29,7 @@ const live: StripeConfig = {
     playerSponsorship: "price_1T5OHzIoYmCDxYlkFusp3IzK",
     donation: "price_1Qg3v7IoYmCDxYlkVFuUKYXX",
     nets: "price_1QgUuVIoYmCDxYlke2hIm9ku",
+    southNorthNets: "price_1UsMEuIoYmCDxYlkfOe4Mo9j",
   },
   product: {
     subs_player: "prod_RYaHXiECGLyH9k",
@@ -44,6 +46,8 @@ const dev: StripeConfig = {
     playerSponsorship: "price_1T5OIUIoYmCDxYlk19ArCJpi",
     donation: "price_1PHSBTIoYmCDxYlkBoo86Xdb",
     nets: "price_1QnTf1IoYmCDxYlkLJelFvkH",
+    // One-off session with no test-mode product of its own.
+    southNorthNets: "price_1QnTf1IoYmCDxYlkLJelFvkH",
   },
   product: {
     subs_player: "prod_RfHLa2wMmBDJcK",

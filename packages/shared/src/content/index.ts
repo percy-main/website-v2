@@ -126,6 +126,7 @@ export const RESERVED_ROOT_SLUGS: ReadonlySet<string> = new Set([
   "purchase",
   "payment",
   "nets",
+  "south-north-nets",
   "availability",
   "tell-me-about",
   "auth",

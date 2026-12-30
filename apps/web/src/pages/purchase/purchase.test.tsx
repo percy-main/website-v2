@@ -20,6 +20,7 @@ vi.mock("@/lib/auth-client", () => ({
   authClient: {},
 }));
 
+import { getPriceId } from "@/lib/stripe-env";
 import { Component as Purchase } from "./purchase.js";
 
 const PRICE_ID = "price_monthly_senior";
@@ -27,10 +28,14 @@ const SUBSCRIPTION_URL = `/purchase/${PRICE_ID}?metadata=${encodeURIComponent(
   JSON.stringify({ type: "membership", membership: "senior_player" }),
 )}&type=subscription`;
 
-function renderPurchase(url: string) {
+function renderPurchase(
+  url: string,
+  { closed = false, priceId = PRICE_ID } = {},
+) {
   const client = new QueryClient();
-  client.setQueryData(["price", PRICE_ID], {
+  client.setQueryData(["price", priceId], {
     productName: "Senior Player (Monthly)",
+    closed,
     unitAmount: 1000,
     formattedPrice: "£10.00",
     qtyAdjustable: false,
@@ -100,5 +105,42 @@ describe("purchase page: subscription email", () => {
     const html = renderPurchase(`/purchase/${PRICE_ID}`);
     expect(html).not.toContain("/auth/login");
     expect(html).not.toMatch(DISABLED_BUTTON);
+  });
+});
+
+describe("purchase page: one-off payer email", () => {
+  const priceId = getPriceId("southNorthNets");
+
+  beforeEach(() => {
+    session.current = null;
+    session.isPending = false;
+  });
+
+  it("disables Pay while the session is loading", () => {
+    session.isPending = true;
+    const html = renderPurchase(`/purchase/${PRICE_ID}`);
+    expect(html).toMatch(DISABLED_BUTTON);
+  });
+
+  it("asks anonymous visitors to sign in for the South North nets", () => {
+    const html = renderPurchase(`/purchase/${priceId}`, { priceId });
+    expect(html).toContain("/auth/login?returnTo=");
+    expect(html).toContain("to pay for this.");
+    expect(html).toMatch(DISABLED_BUTTON);
+  });
+
+  it("lets signed-in visitors pay for the South North nets", () => {
+    session.current = { user: { id: "u1", email: "member@example.com" } };
+    const html = renderPurchase(`/purchase/${priceId}`, { priceId });
+    expect(html).not.toContain("/auth/login");
+    expect(html).not.toMatch(DISABLED_BUTTON);
+  });
+});
+
+describe("purchase page: archived price", () => {
+  it("shows a closed message and no Pay button", () => {
+    const html = renderPurchase(`/purchase/${PRICE_ID}`, { closed: true });
+    expect(html).toContain("Payments for this are now closed.");
+    expect(html).not.toContain("<button");
   });
 });
