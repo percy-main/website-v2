@@ -107,21 +107,91 @@ afterAll(async () => {
 
 describe("treasurer service (integration)", () => {
   describe("getIncomeByMonth", () => {
-    it("returns empty charges when no paid charges exist", async () => {
-      // Note: getIncomeByMonth uses strftime() which is SQLite-specific.
-      // On PostgreSQL (testcontainers), this will fail. We catch the error
-      // to confirm the function attempts the query, and skip gracefully.
-      try {
-        const result = await getIncomeByMonth(ctx.db)();
-        // If somehow it works (e.g. SQLite adapter), verify the shape
-        expect(result.charges).toEqual([]);
-        expect(result.gameSponsorIncome).toEqual([]);
-        expect(result.playerSponsorIncome).toEqual([]);
-      } catch {
-        // strftime is not available in PostgreSQL -- this is expected.
-        // The function works correctly on the production SQLite/libsql database.
-        expect(true).toBe(true);
-      }
+    it("returns nothing when there is no income", async () => {
+      expect(await getIncomeByMonth(ctx.db)()).toEqual({
+        charges: [],
+        gameSponsorIncome: [],
+        playerSponsorIncome: [],
+      });
+    });
+
+    it("counts a sponsorship once when it also has a charge", async () => {
+      const paidAt = "2031-05-10T12:00:00.000Z";
+      const { memberId } = await seedTestUser(ctx.db, {
+        email: `sponsor-${crypto.randomUUID()}@test.com`,
+      });
+      const charge = (
+        type: string,
+        amountPence: number,
+        paymentIntentId: string | null,
+      ) => ({
+        id: crypto.randomUUID(),
+        member_id: memberId ?? null,
+        description: type,
+        amount_pence: amountPence,
+        charge_date: "2031-05-10",
+        created_by: "system",
+        paid_at: paidAt,
+        type,
+        source: "webhook",
+        stripe_payment_intent_id: paymentIntentId,
+      });
+      const sponsor = {
+        sponsor_name: "Sam",
+        sponsor_email: "sam@example.com",
+        approved: true,
+        paid_at: paidAt,
+        created_at: paidAt,
+      };
+
+      await ctx.db
+        .insertInto("game_sponsorship")
+        .values({
+          ...sponsor,
+          id: crypto.randomUUID(),
+          game_id: "g1",
+          amount_pence: 5000,
+          stripe_payment_intent_id: "pi_game",
+        })
+        .execute();
+      await ctx.db
+        .insertInto("player_sponsorship")
+        .values({
+          ...sponsor,
+          id: crypto.randomUUID(),
+          slug: "sam",
+          player_name: "Sam",
+          season: 2031,
+          amount_pence: 10000,
+          stripe_payment_intent_id: "pi_player",
+        })
+        .execute();
+      await ctx.db
+        .insertInto("charge")
+        .values([
+          charge("sponsorship", 5000, "pi_game"),
+          charge("sponsorship", 10000, "pi_player"),
+          // No sponsorship record for these, so the charge is the only trace.
+          charge("sponsorship", 700, "pi_unlinked"),
+          charge("sponsorship", 300, null),
+          charge("membership", 1500, "pi_membership"),
+        ])
+        .execute();
+
+      const income = await getIncomeByMonth(ctx.db)("2031-01-01", "2031-12-31");
+      expect(income.gameSponsorIncome).toEqual([
+        { month: "2031-05", total_pence: 5000 },
+      ]);
+      expect(income.playerSponsorIncome).toEqual([
+        { month: "2031-05", total_pence: 10000 },
+      ]);
+      expect(income.charges).toHaveLength(2);
+      expect(income.charges).toEqual(
+        expect.arrayContaining([
+          { month: "2031-05", type: "sponsorship", total_pence: 1000 },
+          { month: "2031-05", type: "membership", total_pence: 1500 },
+        ]),
+      );
     });
   });
 

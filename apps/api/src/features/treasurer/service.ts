@@ -183,7 +183,40 @@ export function getIncomeByMonth(db: Kysely<DB>) {
     let query = db
       .selectFrom("charge")
       .where("paid_at", "is not", null)
-      .where("deleted_at", "is", null);
+      .where("deleted_at", "is", null)
+      // A member's sponsorship payment is recorded as a charge as well as on
+      // the sponsorship itself, which is summed separately below. Count it
+      // once, but keep sponsorship charges that have no such record.
+      .where((eb) =>
+        eb.not(
+          eb.exists(
+            eb
+              .selectFrom("game_sponsorship")
+              .whereRef(
+                "game_sponsorship.stripe_payment_intent_id",
+                "=",
+                "charge.stripe_payment_intent_id",
+              )
+              .where("game_sponsorship.paid_at", "is not", null)
+              .select("game_sponsorship.id"),
+          ),
+        ),
+      )
+      .where((eb) =>
+        eb.not(
+          eb.exists(
+            eb
+              .selectFrom("player_sponsorship")
+              .whereRef(
+                "player_sponsorship.stripe_payment_intent_id",
+                "=",
+                "charge.stripe_payment_intent_id",
+              )
+              .where("player_sponsorship.paid_at", "is not", null)
+              .select("player_sponsorship.id"),
+          ),
+        ),
+      );
 
     if (dateFrom) {
       query = query.where("paid_at", ">=", dateFrom);
