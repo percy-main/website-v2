@@ -7669,7 +7669,7 @@ export interface paths {
                         "application/json": {
                             charges: {
                                 id: string;
-                                memberId: string;
+                                memberId: string | null;
                                 description: string;
                                 amountPence: number;
                                 chargeDate: string;

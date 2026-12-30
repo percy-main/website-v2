@@ -13428,6 +13428,7 @@
                             "type": "string"
                           },
                           "memberId": {
+                            "nullable": true,
                             "type": "string"
                           },
                           "description": {

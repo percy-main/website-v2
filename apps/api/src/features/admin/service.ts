@@ -465,6 +465,7 @@ export function getUserDetail(db: Kysely<DB>) {
           .selectFrom("charge")
           .where("member_id", "=", member.id)
           .selectAll()
+          .$narrowType<{ member_id: string }>()
           .orderBy("charge_date", "desc")
           .execute()
       : [];
@@ -1146,7 +1147,8 @@ export function listAllCharges(db: Kysely<DB>) {
     function applyFilters(
       baseQuery: ReturnType<typeof db.selectFrom<"charge">>,
     ) {
-      let q = baseQuery.innerJoin("member", "member.id", "charge.member_id");
+      // Left join: purchases made without signing in have no member.
+      let q = baseQuery.leftJoin("member", "member.id", "charge.member_id");
 
       if (!showDeleted) {
         q = q.where("charge.deleted_at", "is", null);
@@ -1245,7 +1247,9 @@ export function listAllCharges(db: Kysely<DB>) {
     // Resolve which parent(s) absorb each charge: a single batched
     // lookup against member_parent_link for every member appearing on
     // this page.
-    const memberIds = Array.from(new Set(charges.map((c) => c.member_id)));
+    const memberIds = Array.from(
+      new Set(charges.flatMap((c) => c.member_id ?? [])),
+    );
     const parentLinks =
       memberIds.length > 0
         ? await db
@@ -1297,7 +1301,9 @@ export function listAllCharges(db: Kysely<DB>) {
         memberName: c.memberName,
         memberEmail: c.memberEmail,
         memberCategory: c.memberCategory,
-        paidByParents: parentsByMember.get(c.member_id) ?? [],
+        paidByParents: c.member_id
+          ? (parentsByMember.get(c.member_id) ?? [])
+          : [],
         relievedAt: c.relieved_at,
         status: getChargeStatus(
           c.paid_at,
@@ -1321,9 +1327,7 @@ export function getChargeAggregates(db: Kysely<DB>) {
     const { dateFrom, dateTo } = params;
     const abandonedCutoff = getAbandonedCutoff();
 
-    let baseQuery = db
-      .selectFrom("charge")
-      .innerJoin("member", "member.id", "charge.member_id");
+    let baseQuery = db.selectFrom("charge");
 
     if (dateFrom) {
       baseQuery = baseQuery.where("charge.charge_date", ">=", dateFrom);
@@ -1417,7 +1421,7 @@ export function getUnpaidChargesGroupedByMember(db: Kysely<DB>) {
       .where("charge.relieved_at", "is", null)
       .select([
         "charge.id",
-        "charge.member_id",
+        "member.id as member_id",
         "charge.description",
         "charge.amount_pence",
         "charge.charge_date",

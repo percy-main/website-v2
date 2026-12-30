@@ -147,7 +147,7 @@ export interface Charge {
   deleted_reason: string | null;
   description: string;
   id: string;
-  member_id: string;
+  member_id: string | null;
   original_amount_pence: number | null;
   paid_at: string | null;
   payment_confirmed_at: string | null;

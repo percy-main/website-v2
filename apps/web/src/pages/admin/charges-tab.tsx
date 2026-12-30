@@ -448,7 +448,9 @@ export function ChargesTab() {
                       <div className="flex flex-col">
                         <div className="flex items-center gap-1.5">
                           <span className="font-medium">
-                            {charge.memberName}
+                            {charge.memberId
+                              ? charge.memberName
+                              : "No member (paid without signing in)"}
                           </span>
                           {charge.memberCategory === "junior" && (
                             <Badge

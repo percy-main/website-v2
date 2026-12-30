@@ -20,6 +20,7 @@ interface MonthRow {
   Membership: number;
   Sponsorship: number;
   Donation: number;
+  Purchases: number;
   Manual: number;
   Other: number;
 }
@@ -46,6 +47,7 @@ export function TreasurerIncomeChart({ data }: { data: MonthRow[] }) {
           name="Sponsorship"
         />
         <Bar dataKey="Donation" stackId="a" fill="#f59e0b" name="Donation" />
+        <Bar dataKey="Purchases" stackId="a" fill="#0891b2" name="Purchases" />
         <Bar dataKey="Manual" stackId="a" fill="#8b5cf6" name="Manual" />
         <Bar dataKey="Other" stackId="a" fill="#6b7280" name="Other" />
       </BarChart>

@@ -78,6 +78,7 @@ export function getMyCharges(db: Kysely<DB>) {
       // from the "Outstanding" list, and payOutstandingCharges below
       // re-filters relieved on the server so they can never be charged.
       .selectAll()
+      .$narrowType<{ member_id: string }>()
       .orderBy("charge_date", "desc")
       .execute();
 

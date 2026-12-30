@@ -38,6 +38,39 @@ function logChargeResult(
   }
 }
 
+/**
+ * Record a purchase that has no dedicated handler (nets, donations, one-off
+ * sessions) so it shows in the payer's Payments tab and the treasurer's
+ * income. Pay-what-you-like prices are donations; everything else is a
+ * purchase.
+ */
+function recordPurchase(db: Kysely<DB>, log: FastifyBaseLogger) {
+  const charge = createPaymentCharge(db);
+
+  return async (purchase: {
+    email: string | null;
+    productName: string;
+    quantity: number;
+    isDonation: boolean;
+    amountPence: number;
+    paidAt: Date;
+    paymentIntentId: string;
+  }) => {
+    const { productName, quantity, paymentIntentId } = purchase;
+    const result = await charge({
+      memberEmail: purchase.email,
+      allowNoMember: true,
+      description: quantity > 1 ? `${productName} x${quantity}` : productName,
+      amountPence: purchase.amountPence,
+      chargeDate: purchase.paidAt,
+      type: purchase.isDonation ? "donation" : "purchase",
+      source: "webhook",
+      stripePaymentIntentId: paymentIntentId,
+    });
+    log.info({ paymentIntentId, created: result.created }, "purchase_recorded");
+  };
+}
+
 interface WebhookDeps {
   db: Kysely<DB>;
   stripe: Stripe;
@@ -64,6 +97,7 @@ export function handleCheckoutCompleted({
   const imageBaseUrl = `${baseUrl}/images`;
   const charge = createPaymentCharge(db);
   const membership = updateMembership(db);
+  const purchase = recordPurchase(db, log);
 
   return async (session: Stripe.Checkout.Session, eventCreated: number) => {
     // Retrieve session with line items expanded
@@ -159,6 +193,29 @@ export function handleCheckoutCompleted({
         membershipType: memberMeta.data.membership,
       });
 
+      return;
+    }
+
+    // --- Anything else sold through Checkout, e.g. a Stripe Payment Link ---
+    const lineItems = fullSession.line_items?.data ?? [];
+    if (
+      fullSession.mode === "payment" &&
+      fullSession.payment_status === "paid" &&
+      fullSession.amount_total &&
+      paymentIntentId &&
+      lineItems.length > 0
+    ) {
+      await purchase({
+        email: fullSession.customer_details?.email ?? null,
+        productName: lineItems
+          .map((li) => li.description ?? "Purchase")
+          .join(", "),
+        quantity: lineItems.length === 1 ? (lineItems[0].quantity ?? 1) : 1,
+        isDonation: lineItems.every((li) => li.price?.custom_unit_amount),
+        amountPence: fullSession.amount_total,
+        paidAt,
+        paymentIntentId,
+      });
       return;
     }
 
@@ -429,6 +486,7 @@ export function handlePaymentIntentSucceeded({
   const charge = createPaymentCharge(db);
   const membership = updateMembership(db);
   const juniorMemberships = createJuniorMemberships(db);
+  const purchase = recordPurchase(db, log);
 
   return async (paymentIntent: Stripe.PaymentIntent, eventCreated: number) => {
     const { metadata } = paymentIntent;
@@ -547,6 +605,27 @@ export function handlePaymentIntentSucceeded({
       return;
     }
 
+    // --- Any other product bought through /api/purchase ---
+    if (metadata.priceId) {
+      const price = await stripe.prices.retrieve(metadata.priceId, {
+        expand: ["product"],
+      });
+      const product = price.product as Stripe.Product;
+
+      await purchase({
+        email: metadata.email ?? paymentIntent.receipt_email,
+        productName: product.name,
+        quantity: price.unit_amount
+          ? Math.round(paymentIntent.amount / price.unit_amount)
+          : 1,
+        isDonation: price.custom_unit_amount !== null,
+        amountPence: paymentIntent.amount,
+        paidAt: stripeDate(eventCreated),
+        paymentIntentId: paymentIntent.id,
+      });
+      return;
+    }
+
     log.info(
       { paymentIntentId: paymentIntent.id, metadataType: metadata.type },
       "payment_intent.succeeded: no matching handler for metadata",
@@ -571,7 +650,9 @@ export function handlePaymentIntentSucceeded({
       .where("stripe_payment_intent_id", "=", paymentIntent.id)
       .where("paid_at", "is", null)
       .where("relieved_at", "is", null)
+      .where("member_id", "is not", null)
       .select(["id", "member_id"])
+      .$narrowType<{ member_id: string }>()
       .execute();
 
     if (charges.length === 0) {

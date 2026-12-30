@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-member-access */
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return */
 import { randomUUID } from "crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
@@ -7,6 +7,9 @@ import {
   stopTestContainer,
   type TestContext,
 } from "../../test/containers.ts";
+import { listAllCharges } from "../admin/service.ts";
+import { getMyCharges } from "../charges/service.ts";
+import { getIncomeByMonth } from "../treasurer/service.ts";
 import { purchaseSchema, subscribeSchema } from "./schemas.ts";
 import {
   handleCheckoutCompleted,
@@ -1261,5 +1264,158 @@ describe("handlePaymentIntentSucceeded", () => {
       .selectAll()
       .execute();
     expect(charges).toHaveLength(1);
+  });
+});
+
+describe("purchases without a dedicated handler", () => {
+  function setup(price: Record<string, unknown>) {
+    const deps = {
+      db: ctx.db,
+      stripe: {
+        prices: { retrieve: vi.fn().mockResolvedValue(price) },
+      } as any,
+      log: mockLog,
+      prerenderTrigger: mockPrerenderTrigger,
+      baseUrl: "http://localhost:5173",
+      send: vi.fn(),
+    };
+    return handlePaymentIntentSucceeded(deps);
+  }
+
+  const NETS = {
+    unit_amount: 800,
+    custom_unit_amount: null,
+    product: { name: "Net session" },
+  };
+
+  function paymentIntent(amount: number, email?: string) {
+    return {
+      id: `pi_${randomUUID()}`,
+      created: EVENT_CREATED,
+      amount,
+      metadata: { priceId: "price_nets", ...(email ? { email } : {}) },
+      receipt_email: email ?? null,
+    } as any;
+  }
+
+  const chargesFor = (paymentIntentId: string) =>
+    ctx.db
+      .selectFrom("charge")
+      .where("stripe_payment_intent_id", "=", paymentIntentId)
+      .selectAll()
+      .execute();
+
+  it("shows in the payer's own charges, with the quantity", async () => {
+    const { email, memberId } = await seedTestUser(ctx.db, {
+      email: `purchase-${randomUUID()}@test.com`,
+    });
+    const pi = paymentIntent(1600, email);
+
+    await setup(NETS)(pi, EVENT_CREATED);
+
+    const mine = await getMyCharges(ctx.db)(email);
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({
+      member_id: memberId,
+      description: "Net session x2",
+      amount_pence: 1600,
+      type: "purchase",
+      stripe_payment_intent_id: pi.id,
+    });
+    expect(mine[0].paid_at).not.toBeNull();
+  });
+
+  it("records a signed-out purchase without a member, for the treasurer", async () => {
+    const pi = paymentIntent(800);
+    const purchasePence = async () => {
+      const { charges } = await getIncomeByMonth(ctx.db)();
+      return charges
+        .filter((c) => c.type === "purchase")
+        .reduce((sum, c) => sum + c.total_pence, 0);
+    };
+    const before = await purchasePence();
+
+    await setup(NETS)(pi, EVENT_CREATED);
+
+    const [charge] = await chargesFor(pi.id);
+    expect(charge).toMatchObject({
+      member_id: null,
+      description: "Net session",
+    });
+    expect(await purchasePence()).toBe(before + 800);
+
+    const { charges } = await listAllCharges(ctx.db)({
+      page: 1,
+      pageSize: 100,
+      showDeleted: false,
+    } as any);
+    expect(charges.find((c) => c.id === charge.id)).toMatchObject({
+      memberId: null,
+      memberName: null,
+      status: "paid",
+    });
+  });
+
+  it("records pay-what-you-like prices as donations", async () => {
+    const pi = paymentIntent(2500);
+    await setup({
+      unit_amount: null,
+      custom_unit_amount: { minimum: 100 },
+      product: { name: "Donation" },
+    })(pi, EVENT_CREATED);
+
+    expect(await chargesFor(pi.id)).toMatchObject([
+      { type: "donation", description: "Donation", amount_pence: 2500 },
+    ]);
+  });
+
+  it("records a redelivered payment once, even if the payer has since joined", async () => {
+    const email = `late-${randomUUID()}@test.com`;
+    const pi = paymentIntent(800, email);
+    const handler = setup(NETS);
+
+    await handler(pi, EVENT_CREATED);
+    await seedTestUser(ctx.db, { email });
+    await handler(pi, EVENT_CREATED);
+
+    expect(await chargesFor(pi.id)).toHaveLength(1);
+  });
+
+  it("records Payment Link sales from the checkout session", async () => {
+    const paymentIntentId = `pi_${randomUUID()}`;
+    const session = {
+      id: `cs_${randomUUID()}`,
+      mode: "payment",
+      payment_status: "paid",
+      payment_intent: paymentIntentId,
+      amount_total: 1000,
+      metadata: {},
+      customer_details: { email: "supporter@example.com" },
+      line_items: {
+        data: [
+          {
+            description: "Roof appeal",
+            quantity: 1,
+            price: { custom_unit_amount: { minimum: 100 } },
+          },
+        ],
+      },
+    };
+    await handleCheckoutCompleted({
+      db: ctx.db,
+      stripe: {
+        checkout: {
+          sessions: { retrieve: vi.fn().mockResolvedValue(session) },
+        },
+      } as any,
+      log: mockLog,
+      prerenderTrigger: mockPrerenderTrigger,
+      baseUrl: "http://localhost:5173",
+      send: vi.fn(),
+    })(session as any, EVENT_CREATED);
+
+    expect(await chargesFor(paymentIntentId)).toMatchObject([
+      { type: "donation", description: "Roof appeal", amount_pence: 1000 },
+    ]);
   });
 });
