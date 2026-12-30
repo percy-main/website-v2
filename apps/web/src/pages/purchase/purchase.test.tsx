@@ -27,10 +27,11 @@ const SUBSCRIPTION_URL = `/purchase/${PRICE_ID}?metadata=${encodeURIComponent(
   JSON.stringify({ type: "membership", membership: "senior_player" }),
 )}&type=subscription`;
 
-function renderPurchase(url: string) {
+function renderPurchase(url: string, { closed = false } = {}) {
   const client = new QueryClient();
   client.setQueryData(["price", PRICE_ID], {
     productName: "Senior Player (Monthly)",
+    closed,
     unitAmount: 1000,
     formattedPrice: "£10.00",
     qtyAdjustable: false,
@@ -100,5 +101,13 @@ describe("purchase page: subscription email", () => {
     const html = renderPurchase(`/purchase/${PRICE_ID}`);
     expect(html).not.toContain("/auth/login");
     expect(html).not.toMatch(DISABLED_BUTTON);
+  });
+});
+
+describe("purchase page: archived price", () => {
+  it("shows a closed message and no Pay button", () => {
+    const html = renderPurchase(`/purchase/${PRICE_ID}`, { closed: true });
+    expect(html).toContain("Payments for this are now closed.");
+    expect(html).not.toContain("<button");
   });
 });

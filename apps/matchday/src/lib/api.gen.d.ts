@@ -6482,6 +6482,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             productName: string;
+                            closed: boolean;
                             unitAmount: number;
                             formattedPrice: string;
                             customAmount?: {

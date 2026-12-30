@@ -192,6 +192,21 @@ export function Component() {
     );
   }
 
+  if (priceInfo.closed) {
+    return (
+      <div className="container mx-auto max-w-lg px-4 py-8">
+        <Card>
+          <CardHeader>
+            <CardTitle>{priceInfo.productName}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p>Payments for this are now closed.</p>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
   return (
     <div className="container mx-auto max-w-lg px-4 py-8">
       <Card>
