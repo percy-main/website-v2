@@ -484,7 +484,7 @@ export const listChargesResponseSchema = z.object({
   charges: z.array(
     z.object({
       id: z.string(),
-      memberId: z.string(),
+      memberId: z.string().nullable(),
       description: z.string(),
       amountPence: z.number(),
       chargeDate: z.string(),

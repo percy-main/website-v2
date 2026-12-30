@@ -148,6 +148,7 @@ export function TreasurerTab() {
         Membership: number;
         Sponsorship: number;
         Donation: number;
+        Purchases: number;
         Manual: number;
         Other: number;
       }
@@ -161,6 +162,7 @@ export function TreasurerTab() {
         Membership: 0,
         Sponsorship: 0,
         Donation: 0,
+        Purchases: 0,
         Manual: 0,
         Other: 0,
       };
@@ -179,6 +181,9 @@ export function TreasurerTab() {
           break;
         case "donation":
           entry.Donation += charge.total_pence / 100;
+          break;
+        case "purchase":
+          entry.Purchases += charge.total_pence / 100;
           break;
         case "manual":
           entry.Manual += charge.total_pence / 100;

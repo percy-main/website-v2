@@ -311,7 +311,7 @@ describe("admin service", () => {
       });
 
       expect(mockQueryBuilder.where).toHaveBeenCalled();
-      expect(mockQueryBuilder.innerJoin).toHaveBeenCalled();
+      expect(mockQueryBuilder.leftJoin).toHaveBeenCalled();
     });
   });
 

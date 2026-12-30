@@ -14,6 +14,7 @@ const { mockExecuteTakeFirst, mockExecute, mockQueryBuilder } = vi.hoisted(
       where: vi.fn().mockReturnThis(),
       select: vi.fn().mockReturnThis(),
       selectAll: vi.fn().mockReturnThis(),
+      $narrowType: vi.fn().mockReturnThis(),
       set: vi.fn().mockReturnThis(),
       orderBy: vi.fn().mockReturnThis(),
       forUpdate: vi.fn().mockReturnThis(),

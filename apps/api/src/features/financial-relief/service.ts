@@ -1200,7 +1200,7 @@ export function getReliefReport(db: Kysely<DB>) {
       .where("charge.relieved_at", "<=", params.dateTo)
       .select([
         "charge.id as id",
-        "charge.member_id as memberId",
+        "member.id as memberId",
         "charge.type as type",
         sql<string>`${reportingValue}`.as("pence"),
         "member.member_category as memberCategory",
